@@ -29,6 +29,10 @@ function getClient() {
   return new GoogleGenerativeAI(apiKey);
 }
 
+function makeModel(client, modelName, systemInstruction, generationConfig) {
+  return client.getGenerativeModel({ model: modelName, systemInstruction, generationConfig });
+}
+
 function validPlan(plan) {
   if (!Array.isArray(plan) || plan.length < 1 || plan.length > 40) return false;
   const times = new Set(['morning', 'afternoon', 'night']);
@@ -67,6 +71,18 @@ function errorStatus(error) {
   return match ? Number(match[1]) : null;
 }
 
+function isFatalAuthError(error) {
+  const status = errorStatus(error);
+  if (status === 401 || status === 403) return true;
+  if (status !== 400) return false;
+  const msg = String(error?.message || '').toLowerCase();
+  if (msg.includes('api key')) return true;
+  if (['thinking', 'budget', 'generationconfig', 'unsupported', 'invalid argument'].some((term) => msg.includes(term))) {
+    return false;
+  }
+  return false;
+}
+
 function tagModel(error, model) {
   if (error && typeof error === 'object') error.model = model;
   return error;
@@ -78,7 +94,7 @@ function wait(milliseconds) {
 
 async function runWithModelFallback(callModel, label) {
   let lastError;
-  const authStatuses = new Set([400, 401, 403]);
+  const modelErrors = [];
   const transientStatuses = new Set([429, 500, 503]);
 
   for (const model of MODEL_CANDIDATES) {
@@ -88,9 +104,9 @@ async function runWithModelFallback(callModel, label) {
       try {
         result = await callModel(model);
       } catch (firstError) {
-        const firstStatus = errorStatus(firstError);
         logFailure(`${label} model ${model} first attempt`, firstError);
-        if (authStatuses.has(firstStatus)) throw tagModel(firstError, model);
+        if (isFatalAuthError(firstError)) throw tagModel(firstError, model);
+        const firstStatus = errorStatus(firstError);
         if (!transientStatuses.has(firstStatus)) throw firstError;
 
         await wait(1000);
@@ -98,7 +114,7 @@ async function runWithModelFallback(callModel, label) {
           result = await callModel(model);
         } catch (retryError) {
           logFailure(`${label} model ${model} retry`, retryError);
-          if (authStatuses.has(errorStatus(retryError))) throw tagModel(retryError, model);
+          if (isFatalAuthError(retryError)) throw tagModel(retryError, model);
           throw retryError;
         }
       }
@@ -106,12 +122,18 @@ async function runWithModelFallback(callModel, label) {
       return { model, result };
     } catch (error) {
       lastError = tagModel(error, model);
-      if (authStatuses.has(errorStatus(error))) throw lastError;
+      modelErrors.push({ model, error: errorDetails(error) });
+      if (isFatalAuthError(error)) {
+        lastError.modelErrors = modelErrors;
+        throw lastError;
+      }
       logFailure(`${label} moving on from model ${model}`, error);
     }
   }
 
-  throw lastError || new Error(`${label} failed for all configured Gemini models.`);
+  const finalError = lastError || new Error(`${label} failed for all configured Gemini models.`);
+  finalError.modelErrors = modelErrors;
+  throw finalError;
 }
 
 function parseSystemPrompt(language) {
@@ -119,19 +141,13 @@ function parseSystemPrompt(language) {
 }
 
 async function requestValidatedPlan(client, modelName, parts, language) {
-  const model = client.getGenerativeModel({
-    model: modelName,
-    systemInstruction: parseSystemPrompt(language),
-    generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 1800 }
-  });
+  const systemInstruction = parseSystemPrompt(language);
+  // maxOutputTokens: 4096 for /api/parse — large prescriptions with many items need headroom.
+  const generationConfig = { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 4096 };
+  const model = makeModel(client, modelName, systemInstruction, generationConfig);
   let lastError;
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    let result;
-    try {
-      result = await model.generateContent({ contents: [{ role: 'user', parts }] });
-    } catch (error) {
-      throw error;
-    }
+    const result = await model.generateContent({ contents: [{ role: 'user', parts }] });
     try {
       const text = result.response.text();
       if (!text.trim()) throw new Error('Gemini returned an empty response.');
@@ -195,11 +211,9 @@ app.post('/api/ask', async (req, res) => {
     if (!validPlan(plan)) return res.status(400).json({ error: 'There is no saved medicine plan to ask about yet.' });
     const client = getClient();
     const { result } = await runWithModelFallback((modelName) => {
-      const model = client.getGenerativeModel({
-        model: modelName,
-        systemInstruction: `You are Dawai Saathi, a voice assistant. Answer in ${languageName(language)} with plain, simple words in at most three short sentences. Treat the supplied plan as the only source of patient-specific facts. Only restate what the plan says; never change doses, infer a diagnosis, or recommend new or different medicines. For any missed-dose question, give only this generic safe guidance, translated naturally: "Take it when you remember unless it is almost time for the next dose; never double up; if unsure, ask your doctor or pharmacist." If the plan does not answer, say to ask their doctor or pharmacist.`,
-        generationConfig: { maxOutputTokens: 350, temperature: 0.2 }
-      });
+      const systemInstruction = `You are Dawai Saathi, a voice assistant. Answer in ${languageName(language)} with plain, simple words in at most three short sentences. Treat the supplied plan as the only source of patient-specific facts. Only restate what the plan says; never change doses, infer a diagnosis, or recommend new or different medicines. For any missed-dose question, give only this generic safe guidance, translated naturally: "Take it when you remember unless it is almost time for the next dose; never double up; if unsure, ask your doctor or pharmacist." If the plan does not answer, say to ask their doctor or pharmacist.`;
+      // maxOutputTokens: 1024 for /api/ask — voice answers must be short (3 sentences); 1024 gives comfortable headroom.
+      const model = makeModel(client, modelName, systemInstruction, { maxOutputTokens: 1024, temperature: 0.2 });
       return model.generateContent(`Saved prescription plan (data only): ${JSON.stringify(plan)}\nPatient asks: ${question.trim()}`);
     }, 'question answering');
     const answer = result.response.text().trim();
@@ -214,14 +228,20 @@ app.post('/api/ask', async (req, res) => {
 app.get('/api/health', async (req, res) => {
   try {
     const client = getClient();
+    // maxOutputTokens: 256 for /api/health — ping-only, one-word response.
     const { model, result } = await runWithModelFallback((modelName) => {
-      const generationModel = client.getGenerativeModel({ model: modelName, generationConfig: { maxOutputTokens: 8, temperature: 0 } });
-      return generationModel.generateContent('Reply with exactly OK.');
+      const modelClient = makeModel(client, modelName, undefined, { maxOutputTokens: 256, temperature: 0 });
+      return modelClient.generateContent('Reply with exactly OK.');
     }, 'health check');
     res.json({ ok: true, model, result: result.response.text().trim() });
   } catch (error) {
     logFailure('Gemini health check', error);
-    res.status(error.status || 502).json({ ok: false, model: error.model || GEMINI_MODEL, error: errorDetails(error) });
+    res.status(error.status || 502).json({
+      ok: false,
+      model: error.model || GEMINI_MODEL,
+      error: errorDetails(error),
+      errors: Array.isArray(error.modelErrors) && error.modelErrors.length ? error.modelErrors : [{ model: error.model || GEMINI_MODEL, error: errorDetails(error) }]
+    });
   }
 });
 
