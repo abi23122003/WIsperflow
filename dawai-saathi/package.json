@@ -1,0 +1,16 @@
+{
+  "name": "dawai-saathi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A voice-first medicine companion for Indian patients",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "list-models": "node list-models.js"
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.24.1",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  }
+}

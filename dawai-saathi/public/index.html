@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#123c35">
+  <title>Dawai Saathi — Your medicine companion</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="#home" aria-label="Dawai Saathi home"><span class="brand-mark" aria-hidden="true">✚</span><span>Dawai Saathi<small>Your medicine companion</small></span></a><span class="privacy-note">Your plan stays on this device</span></header>
+  <main id="home">
+    <section class="welcome panel" aria-labelledby="welcome-title">
+      <p class="eyebrow">A caring voice for your medicines</p>
+      <h1 id="welcome-title">Namaste. I’m Saathi.</h1>
+      <p class="intro">I can help you understand your prescription and remember your medicines.</p>
+      <h2 class="section-title">Choose your language</h2>
+      <div class="language-row" role="group" aria-label="Choose language">
+        <button class="language-button selected" data-language="ta-IN" aria-pressed="true">தமிழ் <span>Tamil</span></button>
+        <button class="language-button" data-language="hi-IN" aria-pressed="false">हिन्दी <span>Hindi</span></button>
+        <button class="language-button" data-language="en-IN" aria-pressed="false">English <span>India</span></button>
+      </div>
+      <div class="mic-wrap"><button id="mic-button" class="mic-button" aria-label="Tap to speak"><span class="mic-icon" aria-hidden="true">🎙</span><span>Tap to speak</span></button><p id="voice-status" class="voice-status" aria-live="polite">Saathi is ready to listen</p></div>
+      <p id="voice-message" class="voice-message" aria-live="polite"></p>
+      <div class="action-row"><label class="button secondary upload-button" for="prescription-file">▧ &nbsp; Upload prescription photo<input id="prescription-file" type="file" accept="image/jpeg,image/png,image/webp" hidden></label><button id="sample-button" class="button secondary">Load sample prescription</button></div>
+      <p class="hint">Speak your medicine details, or upload a clear photo.</p>
+    </section>
+
+    <section id="plan-section" class="panel plan-panel" hidden aria-labelledby="plan-heading">
+      <div class="section-heading"><div><p class="eyebrow">Your prescription</p><h2 id="plan-heading">Medicine plan</h2></div><button id="edit-plan-button" class="button subtle">Read again</button></div>
+      <p id="plan-summary" class="plan-summary" aria-live="polite"></p>
+      <div id="plan-list" class="plan-list"></div>
+      <div class="plan-footer"><button id="save-plan-button" class="button primary">Save plan &amp; start reminders</button><p class="small-copy">Check any item marked “Please confirm” with your doctor or pharmacist.</p></div>
+    </section>
+
+    <section id="saved-section" class="panel saved-panel" hidden aria-labelledby="saved-heading">
+      <div class="section-heading"><div><p class="eyebrow">You’re all set</p><h2 id="saved-heading">Today’s reminders</h2></div><div class="adherence"><strong id="adherence-value">100%</strong><span>adherence</span></div></div>
+      <p id="next-reminder" class="next-reminder"></p>
+      <div class="reminder-actions"><button id="demo-reminder-button" class="button primary">Demo: trigger next reminder now</button><button id="ask-button" class="button secondary">Ask Saathi a question</button></div>
+      <div id="dose-log" class="dose-log"></div>
+    </section>
+
+    <section id="answer-card" class="answer-card" aria-live="polite" hidden><span class="answer-icon" aria-hidden="true">✦</span><div><p class="eyebrow">Saathi says</p><p id="answer-text"></p></div></section>
+  </main>
+
+  <div id="reminder-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="reminder-title" hidden>
+    <div class="overlay-card"><div class="pulse-dot" aria-hidden="true"></div><p class="eyebrow">Medicine reminder</p><h2 id="reminder-title">It’s time for your medicine</h2><p id="reminder-detail" class="reminder-detail"></p><p id="reminder-status" class="voice-status" aria-live="polite">Say “yes” when you’ve taken it.</p><button id="taken-button" class="button primary">I took it</button><button id="missed-button" class="button secondary">Not yet</button></div>
+  </div>
+  <footer><p>Saathi repeats your prescription. It is not a doctor.</p></footer>
+</body>
+</html>
